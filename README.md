@@ -18,8 +18,8 @@ Round-trip run planner. Set your start point, tell it how far you want to run, a
 
 | | Default | With free ORS key |
 |---|---|---|
-| Engine | Public [OSRM](http://project-osrm.org/) demo server | [OpenRouteService](https://openrouteservice.org) |
-| Profile | General road network (no dedicated pedestrian profile) | **foot-walking** — proper paths and pavements |
+| Engine | [FOSSGIS OSRM](https://routing.openstreetmap.de) foot profile (falls back to the OSRM demo server's road network if down) | [OpenRouteService](https://openrouteservice.org) |
+| Profile | **Foot** — streets plus public footpaths, bridleways, towpaths and park paths | **foot-walking** — proper paths and pavements |
 | Loop method | Waypoint circle, iteratively rescaled | Native `round_trip` generator |
 | Avoid roads | Candidate scoring + re-roll (best effort) | Hard `avoid_polygons` exclusion |
 | Key needed | None | Free sign-up, paste into ⚙ Settings (stored in localStorage only) |
@@ -45,5 +45,5 @@ Then open http://localhost:5173.
 
 ## Known limits
 
-- The public OSRM demo is a shared fair-use service and routes on the general road network — occasionally a loop may use a road you'd rather not run on (that's what Avoid mode and the ORS key are for).
+- Both public routers are shared fair-use services. Path data quality depends on OpenStreetMap coverage — a right of way that isn't mapped won't be routed, and occasionally a loop may use a road you'd rather not run on (that's what Avoid mode is for).
 - The ORS integration follows their published v2 directions API but has only been exercised without a key locally — first run with a real key may need a tweak.

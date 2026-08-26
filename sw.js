@@ -4,7 +4,7 @@
 
 // Bump this with every deploy that changes shell files — installed clients
 // refresh their cache when the new worker activates.
-const CACHE = "loopback-v2";
+const CACHE = "loopback-v3";
 const SHELL = [
   "./",
   "./index.html",

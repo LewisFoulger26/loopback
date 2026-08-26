@@ -12,7 +12,14 @@
 
 "use strict";
 
-const OSRM_BASE = "https://router.project-osrm.org/route/v1/foot/";
+// Primary router: FOSSGIS's public OSRM with a true foot profile — routes on
+// public footpaths, bridleways, towpaths and park paths as well as streets.
+// The OSRM demo server (car network only) is the fallback if it's down.
+const OSRM_BASES = [
+  { url: "https://routing.openstreetmap.de/routed-foot/route/v1/foot/", name: "OSM walking network" },
+  { url: "https://router.project-osrm.org/route/v1/foot/", name: "OSRM (roads only)" },
+];
+let osrmProviderName = OSRM_BASES[0].name;
 const ORS_BASE = "https://api.openrouteservice.org/v2/directions/foot-walking/geojson";
 const AVOID_RADIUS_M = 45; // a loop passing this close to an avoid marker counts as a hit
 
@@ -277,14 +284,23 @@ function stepInstruction(step) {
 
 async function fetchRoute(points) {
   const coords = points.map((p) => `${p.lng.toFixed(6)},${p.lat.toFixed(6)}`).join(";");
-  const url = `${OSRM_BASE}${coords}?overview=full&geometries=geojson&steps=true&continue_straight=true`;
-  const res = await fetch(url);
-  if (!res.ok) throw new Error(`Routing server error (${res.status})`);
-  const data = await res.json();
-  if (data.code !== "Ok" || !data.routes?.length) {
-    throw new Error("No route found here — try a different start point");
+  const query = "?overview=full&geometries=geojson&steps=true&continue_straight=true";
+  let lastError = null;
+  for (const base of OSRM_BASES) {
+    try {
+      const res = await fetch(`${base.url}${coords}${query}`);
+      if (!res.ok) throw new Error(`Routing server error (${res.status})`);
+      const data = await res.json();
+      if (data.code !== "Ok" || !data.routes?.length) {
+        throw new Error("No route found here — try a different start point");
+      }
+      osrmProviderName = base.name;
+      return data.routes[0];
+    } catch (err) {
+      lastError = err;
+    }
   }
-  return data.routes[0];
+  throw lastError;
 }
 
 // Fraction of the route on numbered main roads (A-roads weighted fully,
@@ -336,7 +352,7 @@ function parseRoute(osrmRoute) {
   return {
     distance: osrmRoute.distance, coords, cumDist, steps,
     busyFrac: osrmRoute.distance ? busyM / osrmRoute.distance : 0,
-    provider: "OSRM",
+    provider: osrmProviderName,
   };
 }
 
