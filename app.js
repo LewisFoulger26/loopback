@@ -49,7 +49,9 @@ let viewedRunLine = null;  // polyline of a saved run being viewed
 let viewedRunId = null;
 let lastFix = null;        // previous accepted GPS fix, for glitch filtering
 let poorGpsWarned = false;
-let schoolZones = { key: null, polys: [] }; // cached school-grounds polygons
+let schoolZones = { key: null, polys: [] }; // cached off-limits-grounds polygons
+let zoneLayer = null;      // red no-entry shading for those polygons
+let priorityZones = [];    // zones a candidate crossed — force-excluded on retry
 let chosenVoice = null;    // best available en-GB speech voice
 
 const $ = (id) => document.getElementById(id);
@@ -427,14 +429,16 @@ function valhallaBody(points) {
   };
   // Hard-exclude school grounds (as bounding boxes, nearest 20 to keep the
   // request within server limits) and the user's avoid markers.
-  if (schoolZones.polys.length) {
+  if (schoolZones.polys.length || priorityZones.length) {
     const origin = points[0];
     const sorted = [...schoolZones.polys].sort((a, b) => {
       const ca = { lat: (a.bb.minLat + a.bb.maxLat) / 2, lng: (a.bb.minLng + a.bb.maxLng) / 2 };
       const cb = { lat: (b.bb.minLat + b.bb.maxLat) / 2, lng: (b.bb.minLng + b.bb.maxLng) / 2 };
       return haversine(origin, ca) - haversine(origin, cb);
     });
-    body.exclude_polygons = sorted.slice(0, 20).map(({ bb }) => [
+    // Zones a previous candidate actually crossed jump the queue.
+    const chosen = [...new Set([...priorityZones, ...sorted])].slice(0, 20);
+    body.exclude_polygons = chosen.map(({ bb }) => [
       [bb.minLng, bb.minLat], [bb.maxLng, bb.minLat],
       [bb.maxLng, bb.maxLat], [bb.minLng, bb.maxLat],
       [bb.minLng, bb.minLat],
@@ -663,6 +667,33 @@ async function fetchSchoolZones(centre, radiusM) {
   return polys;
 }
 
+// Shade the no-entry grounds on the map so runners can see what's being
+// dodged and why a loop bends where it does.
+const ZONE_MIN_ZOOM = 13; // zoomed further out, the shading is just clutter
+
+function updateZoneVisibility() {
+  if (!zoneLayer || !map) return;
+  if (map.getZoom() >= ZONE_MIN_ZOOM) {
+    if (!map.hasLayer(zoneLayer)) zoneLayer.addTo(map);
+  } else if (map.hasLayer(zoneLayer)) {
+    map.removeLayer(zoneLayer);
+  }
+}
+
+function drawZones() {
+  if (!map) return;
+  if (zoneLayer) map.removeLayer(zoneLayer);
+  zoneLayer = L.layerGroup(
+    schoolZones.polys.map(({ ring }) =>
+      L.polygon(ring, {
+        color: "#dc2626", weight: 1, dashArray: "4 4",
+        fillColor: "#ef4444", fillOpacity: 0.08,
+      }).bindTooltip("No entry — routes avoid this automatically", { sticky: true })
+    )
+  );
+  updateZoneVisibility();
+}
+
 function pointInRing(p, ring) {
   let inside = false;
   for (let i = 0, j = ring.length - 1; i < ring.length; j = i++) {
@@ -755,6 +786,7 @@ async function generateLoopRoute(origin, targetM, tolerance) {
   } catch {
     zones = [];
   }
+  drawZones();
 
   if (orsKey) {
     const firstSeed = Math.floor(Math.random() * 1000);
@@ -816,7 +848,25 @@ async function generateLoopRoute(origin, targetM, tolerance) {
   }
   candidates.sort((a, b) => a.score - b.score);
 
-  const winner = candidates[0];
+  let winner = candidates[0];
+
+  // Belt and braces: if the best loop still clips a no-entry zone (fallback
+  // router, or a zone outside the exclusion cap), force that exact zone into
+  // the exclusions and re-roll once.
+  if (winner.school && zones.length && !orsKey) {
+    priorityZones = zones.filter((z) => crossesSchoolGrounds(winner.parsed.coords, [z]));
+    try {
+      const retry = await osrmLoop(origin, targetM, tolerance, Math.random() * 360);
+      retry.school = crossesSchoolGrounds(retry.parsed.coords, zones);
+      if (!retry.school && retry.err <= tolerance && retry.hits === 0) {
+        winner = retry;
+      }
+    } catch {
+      // keep the flagged winner — the summary still warns
+    }
+    priorityZones = [];
+  }
+
   if (winner.ascent === undefined) {
     try {
       winner.ascent = await fetchAscent(winner.parsed.coords);
@@ -1486,7 +1536,7 @@ function closeRuns() {
 // In-app feedback
 // ---------------------------------------------------------------------------
 
-const APP_VERSION = "1.5.3";
+const APP_VERSION = "1.5.4";
 // assembled at runtime to dodge naive address scrapers on the public repo
 const FEEDBACK_ADDR = ["lewisfoulger", "gmail.com"].join("@");
 
@@ -1590,6 +1640,7 @@ function init() {
     attribution: '&copy; <a href="https://www.openstreetmap.org/copyright">OpenStreetMap</a> contributors',
   }).addTo(map);
 
+  map.on("zoomend", updateZoneVisibility);
   map.on("click", (e) => {
     if (nav) return;
     if (avoidMode) addAvoidPoint(e.latlng);

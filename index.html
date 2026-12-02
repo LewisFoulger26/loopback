@@ -4,6 +4,8 @@
   <meta charset="UTF-8">
   <meta name="viewport" content="width=device-width, initial-scale=1.0, maximum-scale=1.0, user-scalable=no">
   <title>LoopBack — round-trip run planner</title>
+  <meta http-equiv="Content-Security-Policy" content="default-src 'self'; script-src 'self'; style-src 'self' 'unsafe-inline'; img-src 'self' data: https://tile.openstreetmap.org; connect-src 'self' https://valhalla1.openstreetmap.de https://routing.openstreetmap.de https://router.project-osrm.org https://api.open-meteo.com https://overpass-api.de https://overpass.kumi.systems https://overpass.private.coffee https://nominatim.openstreetmap.org https://api.openrouteservice.org; base-uri 'self'; object-src 'none'; frame-ancestors 'none'">
+  <meta name="referrer" content="no-referrer">
   <link rel="manifest" href="manifest.webmanifest">
   <meta name="theme-color" content="#4f46e5">
   <meta name="mobile-web-app-capable" content="yes">
@@ -200,9 +202,9 @@
       <div class="help-section">On your phone</div>
       <div class="help-item"><span class="help-icon">📲</span><div><strong>Install as an app</strong> — open the browser menu and choose <em>Add to Home Screen</em> (Android: Chrome menu → "Install app"; iPhone: Share → "Add to Home Screen"). LoopBack then opens full-screen like a normal app, and the app itself loads even without signal — though the map, route generation and elevation data still need a connection.</div></div>
       <div class="help-item"><span class="help-icon">🔆</span><div><strong>During a run</strong> the screen stays awake so GPS guidance isn't cut off, and each kilometre (or mile) is announced with your average pace. Momentary GPS glitches are filtered out, and if a turn is missed the guidance skips forward to the next one automatically.</div></div>
-      <div class="help-item"><span class="help-icon">🚷</span><div><strong>Private land</strong> — grounds you shouldn't run through are avoided automatically when generating loops. If no way around exists the summary warns you, and ↻ Try another usually finds one.</div></div>
+      <div class="help-item"><span class="help-icon">🚷</span><div><strong>Private land</strong> — grounds you shouldn't run through show on the map as red hatched no-entry areas, and routes are generated around them automatically. If no way around exists the summary warns you, and ↻ Try another usually finds one.</div></div>
       <div class="help-item"><span class="help-icon">▾</span><div><strong>Collapse</strong> — the arrow in the panel header folds it down to a bar so you can see the whole map; tap again to reopen.</div></div>
-      <div class="help-version">LoopBack v1.5.3 · <a href="#" id="link-feedback">report a problem</a></div>
+      <div class="help-version">LoopBack v1.5.4 · <a href="#" id="link-feedback">report a problem</a></div>
     </div>
     <div class="btn-grid">
       <button id="btn-help-back" class="btn btn-ghost btn-wide"><span class="btn-icon">←</span>Back</button>
