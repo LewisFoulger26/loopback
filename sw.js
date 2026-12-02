@@ -4,7 +4,7 @@
 
 // Bump this with every deploy that changes shell files — installed clients
 // refresh their cache when the new worker activates.
-const CACHE = "loopback-v1.5.5";
+const CACHE = "loopback-v1.5.6";
 const SHELL = [
   "./",
   "./index.html",
@@ -42,8 +42,12 @@ self.addEventListener("fetch", (e) => {
       (hit) =>
         hit ||
         fetch(e.request).then((res) => {
-          const copy = res.clone();
-          caches.open(CACHE).then((c) => c.put(e.request, copy));
+          // Only cache good responses — a 404/500 cached here would be served
+          // offline forever.
+          if (res.ok) {
+            const copy = res.clone();
+            caches.open(CACHE).then((c) => c.put(e.request, copy));
+          }
           return res;
         })
     )

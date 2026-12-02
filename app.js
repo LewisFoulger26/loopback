@@ -1536,7 +1536,7 @@ function closeRuns() {
 // In-app feedback
 // ---------------------------------------------------------------------------
 
-const APP_VERSION = "1.5.5";
+const APP_VERSION = "1.5.6";
 // assembled at runtime to dodge naive address scrapers on the public repo
 const FEEDBACK_ADDR = ["lewisfoulger", "gmail.com"].join("@");
 
@@ -1734,8 +1734,22 @@ function init() {
   });
 
   if ("serviceWorker" in navigator) {
-    navigator.serviceWorker.register("./sw.js").catch(() => {
+    navigator.serviceWorker.register("./sw.js", { updateViaCache: "none" }).catch(() => {
       // e.g. file:// or an unsupported browser — the app still works online
+    });
+    // When a newly deployed worker takes over, the page on screen is still the
+    // old version. Offer the reload rather than forcing it, so a run or a
+    // planned route in progress is never thrown away.
+    let hadController = !!navigator.serviceWorker.controller;
+    navigator.serviceWorker.addEventListener("controllerchange", () => {
+      if (!hadController) {
+        hadController = true; // first ever install, nothing stale on screen
+        return;
+      }
+      const el = $("toast");
+      toast("LoopBack has updated — tap here to reload", 60000);
+      el.style.cursor = "pointer";
+      el.addEventListener("click", () => location.reload(), { once: true });
     });
   }
 }
