@@ -44,6 +44,10 @@ let wakeLock = null;       // keeps the phone screen on during a run
 let pendingRun = null;     // stats awaiting Save/Discard on the summary panel
 let viewedRunLine = null;  // polyline of a saved run being viewed
 let viewedRunId = null;
+let lastFix = null;        // previous accepted GPS fix, for glitch filtering
+let poorGpsWarned = false;
+let schoolZones = { key: null, polys: [] }; // cached school-grounds polygons
+let chosenVoice = null;    // best available en-GB speech voice
 
 const $ = (id) => document.getElementById(id);
 
@@ -288,7 +292,7 @@ async function fetchRoute(points) {
   let lastError = null;
   for (const base of OSRM_BASES) {
     try {
-      const res = await fetch(`${base.url}${coords}${query}`);
+      const res = await fetch(`${base.url}${coords}${query}`, { signal: AbortSignal.timeout(12000) });
       if (!res.ok) throw new Error(`Routing server error (${res.status})`);
       const data = await res.json();
       if (data.code !== "Ok" || !data.routes?.length) {
@@ -365,7 +369,8 @@ async function fetchAscent(coords) {
   const lats = idxs.map((i) => coords[i].lat.toFixed(5)).join(",");
   const lngs = idxs.map((i) => coords[i].lng.toFixed(5)).join(",");
   const res = await fetch(
-    `https://api.open-meteo.com/v1/elevation?latitude=${lats}&longitude=${lngs}`
+    `https://api.open-meteo.com/v1/elevation?latitude=${lats}&longitude=${lngs}`,
+    { signal: AbortSignal.timeout(6000) }
   );
   if (!res.ok) throw new Error("elevation unavailable");
   const e = (await res.json()).elevation;
@@ -406,6 +411,7 @@ async function orsRoundTrip(origin, targetM, seed) {
     method: "POST",
     headers: { Authorization: orsKey, "Content-Type": "application/json" },
     body: JSON.stringify(body),
+    signal: AbortSignal.timeout(15000),
   });
   if (res.status === 401 || res.status === 403) {
     throw new Error("OpenRouteService rejected the API key — check it in Settings");
@@ -447,6 +453,106 @@ function parseOrsRoute(feat) {
 // ---------------------------------------------------------------------------
 // Loop generation
 // ---------------------------------------------------------------------------
+
+// ---------------------------------------------------------------------------
+// School-grounds avoidance (built in, no key): fetch school/college/nursery
+// boundary polygons from the free Overpass API and penalise candidate loops
+// that cut through them.
+// ---------------------------------------------------------------------------
+
+async function fetchSchoolZones(centre, radiusM) {
+  const key = `${centre.lat.toFixed(3)},${centre.lng.toFixed(3)},${Math.round(radiusM)}`;
+  if (schoolZones.key === key) return schoolZones.polys;
+  // School grounds rarely change: a stored result keeps avoidance working for
+  // the runner's usual area even when every Overpass server is busy.
+  try {
+    const stored = JSON.parse(localStorage.getItem("loopback-schools-" + key));
+    if (stored && Date.now() - stored.t < 30 * 86400000) {
+      schoolZones = { key, polys: stored.polys };
+      return stored.polys;
+    }
+  } catch {
+    // corrupt or missing — fetch fresh
+  }
+  const around = `(around:${Math.round(radiusM)},${centre.lat.toFixed(5)},${centre.lng.toFixed(5)})`;
+  const q = `[out:json][timeout:10];(way["amenity"~"^(school|kindergarten|college)$"]${around};relation["amenity"~"^(school|kindergarten|college)$"]${around};);out geom;`;
+  const mirrors = [
+    "https://overpass-api.de/api/interpreter",
+    "https://overpass.kumi.systems/api/interpreter",
+    "https://overpass.private.coffee/api/interpreter",
+  ];
+  let data = null;
+  for (const mirror of mirrors) {
+    try {
+      const res = await fetch(mirror, {
+        method: "POST",
+        headers: { "Content-Type": "application/x-www-form-urlencoded" },
+        body: "data=" + encodeURIComponent(q),
+        signal: AbortSignal.timeout(8000),
+      });
+      if (!res.ok) continue;
+      const parsed = await res.json();
+      // An overloaded server can answer 200 with no elements and a "remark"
+      // explaining the server-side timeout — that's a failure, not an empty area.
+      if (parsed.remark && !parsed.elements?.length) continue;
+      data = parsed;
+      break;
+    } catch {
+      // try the next mirror
+    }
+  }
+  if (!data) throw new Error("overpass unavailable");
+  const polys = [];
+  const addRing = (geom) => {
+    if (!geom || geom.length < 3) return;
+    const ring = geom.map((g) => ({ lat: g.lat, lng: g.lon }));
+    let bb = { minLat: 90, maxLat: -90, minLng: 180, maxLng: -180 };
+    for (const p of ring) {
+      bb.minLat = Math.min(bb.minLat, p.lat); bb.maxLat = Math.max(bb.maxLat, p.lat);
+      bb.minLng = Math.min(bb.minLng, p.lng); bb.maxLng = Math.max(bb.maxLng, p.lng);
+    }
+    polys.push({ ring, bb });
+  };
+  for (const el of data.elements) {
+    if (el.type === "way") addRing(el.geometry);
+    if (el.type === "relation" && el.members) {
+      for (const m of el.members) if (m.role === "outer") addRing(m.geometry);
+    }
+  }
+  schoolZones = { key, polys };
+  try {
+    localStorage.setItem("loopback-schools-" + key, JSON.stringify({ t: Date.now(), polys }));
+  } catch {
+    // storage full — fine, it's only a cache
+  }
+  return polys;
+}
+
+function pointInRing(p, ring) {
+  let inside = false;
+  for (let i = 0, j = ring.length - 1; i < ring.length; j = i++) {
+    const a = ring[i], b = ring[j];
+    if (
+      (a.lng > p.lng) !== (b.lng > p.lng) &&
+      p.lat < ((b.lat - a.lat) * (p.lng - a.lng)) / (b.lng - a.lng) + a.lat
+    ) {
+      inside = !inside;
+    }
+  }
+  return inside;
+}
+
+function crossesSchoolGrounds(coords, polys) {
+  if (!polys.length) return false;
+  for (let i = 0; i < coords.length; i += 2) {
+    const p = coords[i];
+    for (const { ring, bb } of polys) {
+      if (p.lat < bb.minLat || p.lat > bb.maxLat || p.lng < bb.minLng || p.lng > bb.maxLng) continue;
+      if (pointInRing(p, ring)) return true;
+    }
+  }
+  return false;
+}
 
 function countAvoidHits(coords) {
   let hits = 0;
@@ -508,14 +614,24 @@ async function generateLoopRoute(origin, targetM, tolerance) {
   const candidates = [];
   let lastError = null;
 
+  // School grounds come first so candidate search keeps looking for a loop
+  // that stays out of them. Degrades silently if Overpass is busy.
+  let zones = [];
+  try {
+    zones = await fetchSchoolZones(origin, targetM / 2 + 600);
+  } catch {
+    zones = [];
+  }
+
   if (orsKey) {
     const firstSeed = Math.floor(Math.random() * 1000);
     for (let i = 0; i < 4; i++) {
       try {
         const parsed = parseOrsRoute(await orsRoundTrip(origin, targetM, firstSeed + i * 37));
         const err = Math.abs(parsed.distance - targetM) / targetM;
-        candidates.push({ parsed, err, hits: 0 });
-        if (err <= tolerance && terrain === "any") break;
+        const school = crossesSchoolGrounds(parsed.coords, zones);
+        candidates.push({ parsed, err, hits: 0, school });
+        if (err <= tolerance && !school && terrain === "any") break;
       } catch (err) {
         lastError = err;
       }
@@ -527,11 +643,12 @@ async function generateLoopRoute(origin, targetM, tolerance) {
       const bearing = (first + (360 / nBearings) * i) % 360;
       try {
         const result = await osrmLoop(origin, targetM, tolerance, bearing);
+        result.school = crossesSchoolGrounds(result.parsed.coords, zones);
         candidates.push(result);
         // With no terrain preference, a clean quiet in-tolerance loop is
         // good enough — stop searching.
         if (terrain === "any" && result.err <= tolerance && result.hits === 0 &&
-            result.parsed.busyFrac < 0.1) break;
+            !result.school && result.parsed.busyFrac < 0.1) break;
       } catch (err) {
         lastError = err;
       }
@@ -556,6 +673,7 @@ async function generateLoopRoute(origin, targetM, tolerance) {
     let score =
       (c.err <= tolerance ? c.err * 0.5 : 1 + c.err * 2) +
       (c.hits || 0) * 10 +
+      (c.school ? 5 : 0) +
       (c.parsed.busyFrac || 0) * 0.3;
     if (c.ascent != null && terrain !== "any") {
       const perKm = Math.min(40, c.ascent / (c.parsed.distance / 1000));
@@ -589,12 +707,30 @@ function toast(msg, ms = 3500) {
   el._t = setTimeout(() => (el.hidden = true), ms);
 }
 
+// Prefer the natural neural voices (Google UK English on Android, enhanced
+// voices on iOS) over the robotic default.
+function pickVoice() {
+  if (!("speechSynthesis" in window)) return;
+  const voices = speechSynthesis.getVoices();
+  if (!voices.length) return;
+  const gb = voices.filter((v) => /^en[-_]GB/i.test(v.lang));
+  chosenVoice =
+    gb.find((v) => /Google UK English Female/i.test(v.name)) ||
+    gb.find((v) => /Google UK English/i.test(v.name)) ||
+    gb.find((v) => /natural|neural|enhanced|premium/i.test(v.name)) ||
+    gb.find((v) => !/eSpeak/i.test(v.name)) ||
+    voices.find((v) => /Google US English/i.test(v.name)) ||
+    null;
+}
+
 function speak(text) {
   if (!voiceOn || !("speechSynthesis" in window)) return;
   speechSynthesis.cancel();
   const u = new SpeechSynthesisUtterance(text);
   u.lang = "en-GB";
   u.rate = 1.0;
+  if (!chosenVoice) pickVoice();
+  if (chosenVoice) u.voice = chosenVoice;
   speechSynthesis.speak(u);
 }
 
@@ -660,7 +796,7 @@ async function onGenerate() {
   btn.disabled = true;
   btn.innerHTML = '<span class="btn-icon">…</span>Working';
   try {
-    const { parsed, err, hits, ascent, terrainSkipped } = await generateLoopRoute(start, targetM, tolerance);
+    const { parsed, err, hits, ascent, terrainSkipped, school } = await generateLoopRoute(start, targetM, tolerance);
     route = parsed;
     route.ascent = ascent ?? null;
     drawRoute();
@@ -676,6 +812,7 @@ async function onGenerate() {
     if (terrainSkipped) bits.push("⚠ elevation service busy — terrain preference skipped");
     if (route.busyFrac >= 0.1) bits.push(`⚠ ${Math.round(route.busyFrac * 100)}% on main roads`);
     else bits.push("quiet roads ✅");
+    if (school) bits.push("⚠ crosses school grounds — try another loop");
     if (hits > 0) bits.push(`⚠ couldn't fully dodge ${hits} avoided road${hits > 1 ? "s" : ""}`);
     else if (avoidPoints.length) bits.push("avoided roads dodged ✅");
     bits.push(`<span class="provider">via ${route.provider}</span>`);
@@ -808,6 +945,32 @@ function clearRejoin(announce) {
   if (announce) speak("Back on route.");
 }
 
+// Filter real-world GPS noise before it reaches the guidance: ignore fixes too
+// vague to steer by, and skip a single implausible teleport (accept it if the
+// next fix agrees — then it was real).
+function acceptFix(pos, accuracy) {
+  const now = Date.now();
+  if (accuracy && accuracy > 60) {
+    if (!poorGpsWarned) {
+      toast("GPS accuracy is poor — guidance may lag until the signal improves");
+      poorGpsWarned = true;
+    }
+    return false;
+  }
+  if (lastFix) {
+    const dt = (now - lastFix.t) / 1000;
+    const d = haversine(pos, lastFix.pos);
+    if (dt < 5 && d > Math.max(120, (accuracy || 10) * 3) && d / Math.max(dt, 0.5) > 15) {
+      if (!lastFix.suspect) {
+        lastFix.suspect = true; // one-off glitch — hold position this tick
+        return false;
+      }
+    }
+  }
+  lastFix = { pos, t: now, accuracy };
+  return true;
+}
+
 function onPositionUpdate(pos, accuracy) {
   updateUserMarker(pos, accuracy);
   if (!nav || !route) return;
@@ -844,6 +1007,17 @@ function onPositionUpdate(pos, accuracy) {
     // Resume the main guidance at the first turn ahead of where we rejoined.
     const ahead = route.steps.findIndex((s) => s.along > onRoute.along + 10);
     nav.idx = ahead === -1 ? route.steps.length - 1 : ahead;
+    nav.preAnnounced = false;
+  }
+
+  // Auto-advance past turns the runner has already taken — a GPS gap or a wide
+  // corner can leave the guidance pointing at a junction that's behind them.
+  while (
+    nav.idx < route.steps.length - 1 &&
+    route.steps[nav.idx].along != null &&
+    onRoute.along - route.steps[nav.idx].along > 60
+  ) {
+    nav.idx++;
     nav.preAnnounced = false;
   }
 
@@ -894,12 +1068,17 @@ function startRun() {
   const spokenDist = fmtKm(route.distance).replace(" km", " kilometre").replace(" mi", " mile");
   speak(`Starting your ${spokenDist} loop. ${route.steps[0]?.instruction || "Head off"}.`);
 
+  lastFix = null;
+  poorGpsWarned = false;
   if ("geolocation" in navigator) {
     watchId = navigator.geolocation.watchPosition(
-      (p) => onPositionUpdate(
-        { lat: p.coords.latitude, lng: p.coords.longitude },
-        p.coords.accuracy
-      ),
+      (p) => {
+        const pos = { lat: p.coords.latitude, lng: p.coords.longitude };
+        if (acceptFix(pos, p.coords.accuracy)) {
+          onPositionUpdate(pos, p.coords.accuracy);
+          poorGpsWarned = false;
+        }
+      },
       (err) => toast(`GPS problem: ${err.message}. You can use 🧪 Simulate to preview.`),
       { enableHighAccuracy: true, maximumAge: 1000, timeout: 15000 }
     );
@@ -1239,11 +1418,23 @@ function init() {
     $("help-panel").hidden = true;
     $("plan-panel").hidden = false;
   });
+  $("btn-collapse").addEventListener("click", () => {
+    const collapsed = $("plan-panel").classList.toggle("collapsed");
+    $("btn-collapse").textContent = collapsed ? "▴" : "▾";
+    $("btn-collapse").title = collapsed ? "Expand the panel" : "Collapse the panel to see the map";
+  });
   // Wake locks are released when the tab is backgrounded — take it back when
   // the runner returns to the app mid-run.
   document.addEventListener("visibilitychange", () => {
-    if (nav && document.visibilityState === "visible") acquireWakeLock();
+    if (nav && document.visibilityState === "visible") {
+      acquireWakeLock();
+      lastFix = null; // the jump since backgrounding is legitimate, not a glitch
+    }
   });
+  if ("speechSynthesis" in window) {
+    pickVoice();
+    speechSynthesis.onvoiceschanged = pickVoice;
+  }
   updateRunsBadge();
   $("btn-mute").addEventListener("click", () => {
     voiceOn = !voiceOn;

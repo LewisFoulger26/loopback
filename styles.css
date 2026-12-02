@@ -544,7 +544,113 @@ html, body {
   max-width: 80vw;
 }
 
+.help-version {
+  margin-top: 10px;
+  padding-top: 8px;
+  border-top: 1px solid rgba(16, 24, 40, 0.08);
+  font-size: 0.74rem;
+  color: var(--ink-faint);
+}
+
+.help-version a { color: var(--brand); }
+
+/* Collapsed panel: just the header bar, map visible behind */
+.panel.collapsed > :not(.panel-header) { display: none; }
+.panel.collapsed { padding-bottom: 10px; }
+.panel.collapsed .panel-header { margin-bottom: 0; }
+
+/* ------------------------------------------------------------- small phones */
+
 @media (max-width: 480px) {
-  .panel { width: calc(100vw - 24px); }
-  .nav-panel { width: calc(100vw - 24px); }
+  .panel {
+    width: calc(100vw - 20px);
+    top: 10px;
+    left: 10px;
+    max-height: 62vh;
+    overflow-y: auto;
+    padding: 12px 14px;
+    border-radius: 14px;
+  }
+  .panel-header { margin-bottom: 10px; }
+  .btn { height: 44px; } /* comfortable thumb targets */
+  .field-row label { flex-basis: 64px; }
+  .nav-panel {
+    width: calc(100vw - 20px);
+    max-height: none;
+    overflow: visible;
+    top: auto;
+    bottom: 10px;
+    padding: 12px 14px;
+  }
+  .nav-arrow { flex-basis: 56px; height: 56px; }
+  .nav-arrow svg { width: 38px; height: 38px; }
+  .nav-distance { font-size: 1.5rem; }
+  .help-list { max-height: 48vh; }
+  .runs-list { max-height: 34vh; }
+}
+
+/* --------------------------------------------------------------- dark mode */
+
+@media (prefers-color-scheme: dark) {
+  :root {
+    --ink: #e8ecf5;
+    --ink-soft: #b8c1d1;
+    --ink-faint: #8a94a8;
+    --line: #3b4254;
+    --surface: rgba(24, 27, 37, 0.95);
+    --ghost: #2a2f3e;
+    --ghost-dark: #353b4d;
+  }
+
+  body { background: #14161d; }
+  .leaflet-container { background: #14161d; }
+
+  /* Dark map: invert the light OSM tiles */
+  .leaflet-tile {
+    filter: invert(1) hue-rotate(180deg) brightness(0.92) contrast(0.88) saturate(0.55);
+  }
+
+  .panel {
+    border-color: rgba(255, 255, 255, 0.08);
+    box-shadow: 0 8px 28px rgba(0, 0, 0, 0.5);
+  }
+
+  .input-wrap input, .input-wrap select {
+    background: #1e222e;
+    color: var(--ink);
+    border-color: var(--line);
+  }
+
+  .btn-ghost { border-color: rgba(255, 255, 255, 0.07); }
+  .btn-ghost[aria-pressed="true"] { background: #4a1d1d; border-color: #7f2f2f; color: #fca5a5; }
+
+  .icon-btn {
+    background: var(--ghost);
+    border-color: rgba(255, 255, 255, 0.08);
+    color: var(--ink);
+  }
+  .icon-btn:hover { background: var(--ghost-dark); }
+  .icon-btn.viewing { background: #2b3261; border-color: #4a54a8; }
+  .icon-btn.danger:hover { background: #4a1d1d; border-color: #7f2f2f; }
+
+  .stat { background: #20242f; border-color: rgba(255, 255, 255, 0.06); }
+  .stat-value { color: #8f9bff; }
+
+  .route-summary { background: #232946; border-color: #2e3660; color: #dde3ff; }
+  .route-summary .provider { color: #8a94a8; }
+
+  .nav-progress-bar { background: #2a2f3e; }
+  .nav-distance { color: #8f9bff; }
+  .nav-distance.near { color: #fbbf24; }
+
+  .nav-offroute { background: #3a2f12; color: #fcd34d; border-color: #4a3d18; }
+  .sim-tag { background: #3a2f12; color: #fcd34d; }
+
+  .run-item { border-color: rgba(255, 255, 255, 0.08); }
+  .settings { border-color: rgba(255, 255, 255, 0.08); }
+  .help-version { border-color: rgba(255, 255, 255, 0.08); }
+  .nav-then-arrow { background: var(--ghost); border-color: rgba(255, 255, 255, 0.08); }
+  .nav-then-arrow svg { fill: var(--ink-soft); }
+
+  .hint a, .help-version a { color: #8f9bff; }
 }
