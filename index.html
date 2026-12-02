@@ -74,8 +74,11 @@
       <button id="btn-start" class="btn btn-go btn-wide" disabled>
         <span class="btn-icon">▶</span>Start run
       </button>
-      <button id="btn-runs" class="btn btn-ghost btn-wide">
+      <button id="btn-runs" class="btn btn-ghost">
         <span class="btn-icon">🏃</span>My runs<span id="runs-count" class="count-badge" hidden></span>
+      </button>
+      <button id="btn-feedback" class="btn btn-ghost">
+        <span class="btn-icon">💬</span>Feedback
       </button>
     </div>
 
@@ -199,7 +202,7 @@
       <div class="help-item"><span class="help-icon">🔆</span><div><strong>During a run</strong> the screen stays awake so GPS guidance isn't cut off, and each kilometre (or mile) is announced with your average pace. Momentary GPS glitches are filtered out, and if a turn is missed the guidance skips forward to the next one automatically.</div></div>
       <div class="help-item"><span class="help-icon">🏫</span><div><strong>School grounds</strong> are avoided automatically when generating loops — if no way around exists the summary warns you, and ↻ Try another usually finds one.</div></div>
       <div class="help-item"><span class="help-icon">▾</span><div><strong>Collapse</strong> — the arrow in the panel header folds it down to a bar so you can see the whole map; tap again to reopen.</div></div>
-      <div class="help-version">LoopBack v1.5.1 · <a href="#" id="link-feedback">report a problem</a></div>
+      <div class="help-version">LoopBack v1.5.2 · <a href="#" id="link-feedback">report a problem</a></div>
     </div>
     <div class="btn-grid">
       <button id="btn-help-back" class="btn btn-ghost btn-wide"><span class="btn-icon">←</span>Back</button>
@@ -212,10 +215,14 @@
       <span class="logo-dot"></span>
       <div>
         <div class="panel-title">Feedback</div>
-        <div class="tagline">goes straight to Lewis — your own words are perfect</div>
+        <div class="tagline">goes straight to the developer — your own words are perfect</div>
       </div>
     </div>
     <textarea id="fb-what" rows="5" placeholder="What happened, or what would make it better? Don't worry about format."></textarea>
+    <div class="field-row">
+      <label for="fb-name">Name</label>
+      <div class="input-wrap"><input type="text" id="fb-name" placeholder="so we know who's testing" autocomplete="name"></div>
+    </div>
     <div class="field-row">
       <label for="fb-where">Where</label>
       <div class="input-wrap"><input type="text" id="fb-where" placeholder="rough area, optional"></div>

@@ -1481,30 +1481,62 @@ function closeRuns() {
 // In-app feedback
 // ---------------------------------------------------------------------------
 
-const APP_VERSION = "1.5.1";
+const APP_VERSION = "1.5.2";
 // assembled at runtime to dodge naive address scrapers on the public repo
 const FEEDBACK_ADDR = ["lewisfoulger", "gmail.com"].join("@");
 
 function feedbackBody() {
   const what = $("fb-what").value.trim();
+  const name = $("fb-name").value.trim();
   const where = $("fb-where").value.trim();
+  let startLine = "Run start: none this session";
+  if (route) {
+    const s = route.coords[0];
+    startLine =
+      `Run start: ${s.lat.toFixed(5)}, ${s.lng.toFixed(5)} ` +
+      `(https://www.openstreetmap.org/?mlat=${s.lat.toFixed(5)}&mlon=${s.lng.toFixed(5)}#map=15/${s.lat.toFixed(5)}/${s.lng.toFixed(5)})`;
+  }
   return (
     `${what || "(no description)"}\n\n` +
+    `From: ${name || "not given"}\n` +
     `Where: ${where || "not given"}\n\n` +
     `--- auto details ---\n` +
     `Version: v${APP_VERSION}\n` +
     `Device: ${navigator.userAgent}\n` +
     `Screen: ${window.screen.width}x${window.screen.height}\n` +
     `Units: ${units}\n` +
-    (route ? `Last route: ${fmtKm(route.distance)} via ${route.provider}` : "Last route: none")
+    (route ? `Last route: ${fmtKm(route.distance)} via ${route.provider}\n` : "Last route: none\n") +
+    startLine
   );
 }
 
 function feedbackEmailUrl() {
+  const name = $("fb-name").value.trim();
+  const subject = name ? `LoopBack feedback from ${name}` : "LoopBack feedback";
   return (
-    `mailto:${FEEDBACK_ADDR}?subject=${encodeURIComponent("LoopBack feedback")}` +
+    `mailto:${FEEDBACK_ADDR}?subject=${encodeURIComponent(subject)}` +
     `&body=${encodeURIComponent(feedbackBody())}`
   );
+}
+
+// Fill the "where" box with a readable place name from the run's start point,
+// so most testers only have to type the problem itself.
+async function prefillWhere() {
+  if (!route || $("fb-where").value.trim()) return;
+  try {
+    const s = route.coords[0];
+    const res = await fetch(
+      `https://nominatim.openstreetmap.org/reverse?format=jsonv2&lat=${s.lat.toFixed(5)}&lon=${s.lng.toFixed(5)}&zoom=14`,
+      { signal: AbortSignal.timeout(5000) }
+    );
+    if (!res.ok) return;
+    const a = (await res.json()).address || {};
+    const place = [a.suburb || a.village || a.town || a.city_district, a.city || a.county]
+      .filter(Boolean).join(", ");
+    if (place && !$("fb-where").value.trim()) $("fb-where").value = place;
+  } catch {
+    // no name, no bother — the coords still go in the email
+  }
 }
 
 function feedbackIssueUrl() {
@@ -1520,8 +1552,12 @@ function openFeedback() {
   $("plan-panel").hidden = true;
   $("help-panel").hidden = true;
   $("feedback-panel").hidden = false;
+  $("fb-name").value = localStorage.getItem("loopback-name") || "";
   $("fb-device").textContent =
-    `Sends with: v${APP_VERSION}, your phone model and app settings — no location unless you type one.`;
+    `Sends with: v${APP_VERSION}, your phone model, app settings` +
+    (route ? " and your route's start point" : "") +
+    " — nothing else.";
+  prefillWhere();
 }
 
 function closeFeedback() {
@@ -1599,7 +1635,11 @@ function init() {
     $("plan-panel").hidden = false;
   });
   $("link-feedback").addEventListener("click", (e) => { e.preventDefault(); openFeedback(); });
+  $("btn-feedback").addEventListener("click", openFeedback);
   $("btn-fb-back").addEventListener("click", closeFeedback);
+  $("fb-name").addEventListener("change", (e) => {
+    localStorage.setItem("loopback-name", e.target.value.trim());
+  });
   $("btn-fb-email").addEventListener("click", () => {
     window.location.href = feedbackEmailUrl();
     toast("Opening your email app — just press send 📧");
