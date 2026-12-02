@@ -544,6 +544,25 @@ html, body {
   max-width: 80vw;
 }
 
+#feedback-panel textarea {
+  width: 100%;
+  padding: 10px 11px;
+  border: 1px solid var(--line);
+  border-radius: var(--radius);
+  font-size: 0.92rem;
+  font-family: inherit;
+  color: var(--ink);
+  background: #fff;
+  resize: vertical;
+  margin-bottom: 10px;
+}
+
+#feedback-panel textarea:focus {
+  outline: 2px solid var(--brand);
+  outline-offset: -1px;
+  border-color: transparent;
+}
+
 .help-version {
   margin-top: 10px;
   padding-top: 8px;
@@ -653,4 +672,5 @@ html, body {
   .nav-then-arrow svg { fill: var(--ink-soft); }
 
   .hint a, .help-version a { color: #8f9bff; }
+  #feedback-panel textarea { background: #1e222e; color: var(--ink); border-color: var(--line); }
 }

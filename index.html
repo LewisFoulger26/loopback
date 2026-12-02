@@ -199,10 +199,32 @@
       <div class="help-item"><span class="help-icon">🔆</span><div><strong>During a run</strong> the screen stays awake so GPS guidance isn't cut off, and each kilometre (or mile) is announced with your average pace. Momentary GPS glitches are filtered out, and if a turn is missed the guidance skips forward to the next one automatically.</div></div>
       <div class="help-item"><span class="help-icon">🏫</span><div><strong>School grounds</strong> are avoided automatically when generating loops — if no way around exists the summary warns you, and ↻ Try another usually finds one.</div></div>
       <div class="help-item"><span class="help-icon">▾</span><div><strong>Collapse</strong> — the arrow in the panel header folds it down to a bar so you can see the whole map; tap again to reopen.</div></div>
-      <div class="help-version">LoopBack v1.5.0 · <a href="https://github.com/LewisFoulger26/loopback/issues/new" target="_blank" rel="noopener">report a problem</a></div>
+      <div class="help-version">LoopBack v1.5.1 · <a href="#" id="link-feedback">report a problem</a></div>
     </div>
     <div class="btn-grid">
       <button id="btn-help-back" class="btn btn-ghost btn-wide"><span class="btn-icon">←</span>Back</button>
+    </div>
+  </div>
+
+  <!-- Feedback -->
+  <div class="panel" id="feedback-panel" hidden>
+    <div class="panel-header">
+      <span class="logo-dot"></span>
+      <div>
+        <div class="panel-title">Feedback</div>
+        <div class="tagline">goes straight to Lewis — your own words are perfect</div>
+      </div>
+    </div>
+    <textarea id="fb-what" rows="5" placeholder="What happened, or what would make it better? Don't worry about format."></textarea>
+    <div class="field-row">
+      <label for="fb-where">Where</label>
+      <div class="input-wrap"><input type="text" id="fb-where" placeholder="rough area, optional"></div>
+    </div>
+    <div class="hint" id="fb-device"></div>
+    <div class="btn-grid">
+      <button id="btn-fb-email" class="btn btn-primary btn-wide"><span class="btn-icon">📧</span>Email it</button>
+      <button id="btn-fb-github" class="btn btn-ghost" hidden><span class="btn-icon">🐙</span>Via GitHub</button>
+      <button id="btn-fb-back" class="btn btn-ghost btn-wide"><span class="btn-icon">←</span>Back</button>
     </div>
   </div>
 

@@ -1477,6 +1477,58 @@ function closeRuns() {
   $("plan-panel").hidden = false;
 }
 
+// ---------------------------------------------------------------------------
+// In-app feedback
+// ---------------------------------------------------------------------------
+
+const APP_VERSION = "1.5.1";
+// assembled at runtime to dodge naive address scrapers on the public repo
+const FEEDBACK_ADDR = ["lewisfoulger", "gmail.com"].join("@");
+
+function feedbackBody() {
+  const what = $("fb-what").value.trim();
+  const where = $("fb-where").value.trim();
+  return (
+    `${what || "(no description)"}\n\n` +
+    `Where: ${where || "not given"}\n\n` +
+    `--- auto details ---\n` +
+    `Version: v${APP_VERSION}\n` +
+    `Device: ${navigator.userAgent}\n` +
+    `Screen: ${window.screen.width}x${window.screen.height}\n` +
+    `Units: ${units}\n` +
+    (route ? `Last route: ${fmtKm(route.distance)} via ${route.provider}` : "Last route: none")
+  );
+}
+
+function feedbackEmailUrl() {
+  return (
+    `mailto:${FEEDBACK_ADDR}?subject=${encodeURIComponent("LoopBack feedback")}` +
+    `&body=${encodeURIComponent(feedbackBody())}`
+  );
+}
+
+function feedbackIssueUrl() {
+  const what = $("fb-what").value.trim();
+  const title = what ? what.slice(0, 60) + (what.length > 60 ? "…" : "") : "LoopBack feedback";
+  return (
+    `https://github.com/LewisFoulger26/loopback/issues/new` +
+    `?title=${encodeURIComponent(title)}&body=${encodeURIComponent(feedbackBody())}`
+  );
+}
+
+function openFeedback() {
+  $("plan-panel").hidden = true;
+  $("help-panel").hidden = true;
+  $("feedback-panel").hidden = false;
+  $("fb-device").textContent =
+    `Sends with: v${APP_VERSION}, your phone model and app settings — no location unless you type one.`;
+}
+
+function closeFeedback() {
+  $("feedback-panel").hidden = true;
+  $("plan-panel").hidden = false;
+}
+
 function toggleAvoidMode() {
   avoidMode = !avoidMode;
   $("btn-avoid").setAttribute("aria-pressed", String(avoidMode));
@@ -1545,6 +1597,15 @@ function init() {
   $("btn-help-back").addEventListener("click", () => {
     $("help-panel").hidden = true;
     $("plan-panel").hidden = false;
+  });
+  $("link-feedback").addEventListener("click", (e) => { e.preventDefault(); openFeedback(); });
+  $("btn-fb-back").addEventListener("click", closeFeedback);
+  $("btn-fb-email").addEventListener("click", () => {
+    window.location.href = feedbackEmailUrl();
+    toast("Opening your email app — just press send 📧");
+  });
+  $("btn-fb-github").addEventListener("click", () => {
+    window.open(feedbackIssueUrl(), "_blank", "noopener");
   });
   $("btn-collapse").addEventListener("click", () => {
     const collapsed = $("plan-panel").classList.toggle("collapsed");
