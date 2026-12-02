@@ -20,6 +20,9 @@ const OSRM_BASES = [
   { url: "https://router.project-osrm.org/route/v1/foot/", name: "OSRM (roads only)" },
 ];
 let osrmProviderName = OSRM_BASES[0].name;
+// Preferred router: FOSSGIS's public Valhalla — pedestrian costing with HARD
+// exclusion of school grounds (polygons) and avoid markers (locations), no key.
+const VALHALLA_URL = "https://valhalla1.openstreetmap.de/route";
 const ORS_BASE = "https://api.openrouteservice.org/v2/directions/foot-walking/geojson";
 const AVOID_RADIUS_M = 45; // a loop passing this close to an avoid marker counts as a hit
 
@@ -386,18 +389,143 @@ async function fetchAscent(coords) {
   return Math.round(ascent);
 }
 
+// --- Valhalla (primary, no key) --------------------------------------------
+
+function decodePolyline6(str) {
+  let index = 0, lat = 0, lng = 0;
+  const coords = [];
+  while (index < str.length) {
+    let b, shift = 0, result = 0;
+    do { b = str.charCodeAt(index++) - 63; result |= (b & 0x1f) << shift; shift += 5; } while (b >= 0x20);
+    lat += result & 1 ? ~(result >> 1) : result >> 1;
+    shift = 0; result = 0;
+    do { b = str.charCodeAt(index++) - 63; result |= (b & 0x1f) << shift; shift += 5; } while (b >= 0x20);
+    lng += result & 1 ? ~(result >> 1) : result >> 1;
+    coords.push({ lat: lat / 1e6, lng: lng / 1e6 });
+  }
+  return coords;
+}
+
+// Valhalla manoeuvre type codes → arrow glyphs.
+const VALHALLA_GLYPH = {
+  9: { rot: 45 }, 10: { rot: 90 }, 11: { rot: 135 }, 12: { rot: 180 },
+  13: { rot: 180 }, 14: { rot: -135 }, 15: { rot: -90 }, 16: { rot: -45 },
+  18: { rot: 45 }, 19: { rot: -45 }, 20: { rot: 45 }, 21: { rot: -45 },
+  23: { rot: 45 }, 24: { rot: -45 }, 26: { sym: "⟳" }, 27: { sym: "⟳" },
+};
+
+function valhallaBody(points) {
+  const locations = points.map((p, i) => ({
+    lat: p.lat,
+    lon: p.lng,
+    type: i === 0 || i === points.length - 1 ? "break" : "through",
+  }));
+  const body = {
+    locations,
+    costing: "pedestrian",
+    directions_options: { units: "kilometers", language: "en-GB" },
+  };
+  // Hard-exclude school grounds (as bounding boxes, nearest 20 to keep the
+  // request within server limits) and the user's avoid markers.
+  if (schoolZones.polys.length) {
+    const origin = points[0];
+    const sorted = [...schoolZones.polys].sort((a, b) => {
+      const ca = { lat: (a.bb.minLat + a.bb.maxLat) / 2, lng: (a.bb.minLng + a.bb.maxLng) / 2 };
+      const cb = { lat: (b.bb.minLat + b.bb.maxLat) / 2, lng: (b.bb.minLng + b.bb.maxLng) / 2 };
+      return haversine(origin, ca) - haversine(origin, cb);
+    });
+    body.exclude_polygons = sorted.slice(0, 20).map(({ bb }) => [
+      [bb.minLng, bb.minLat], [bb.maxLng, bb.minLat],
+      [bb.maxLng, bb.maxLat], [bb.minLng, bb.maxLat],
+      [bb.minLng, bb.minLat],
+    ]);
+  }
+  if (avoidPoints.length) {
+    body.exclude_locations = avoidPoints.slice(0, 40).map(({ pos }) => ({ lat: pos.lat, lon: pos.lng }));
+  }
+  return body;
+}
+
+function parseValhallaRoute(data) {
+  const trip = data.trip;
+  const coords = [];
+  const rawSteps = [];
+  let busyM = 0;
+  for (const leg of trip.legs) {
+    let legCoords = decodePolyline6(leg.shape);
+    const offset = coords.length > 0 ? coords.length - 1 : 0;
+    if (coords.length > 0) legCoords = legCoords.slice(1); // legs share the joint point
+    for (const m of leg.maneuvers || []) {
+      rawSteps.push({ m, coordIdx: offset + m.begin_shape_index });
+    }
+    coords.push(...legCoords);
+  }
+  const cumDist = buildCumDist(coords);
+  const steps = [];
+  for (let k = 0; k < rawSteps.length; k++) {
+    const { m, coordIdx } = rawSteps[k];
+    const arriveType = [4, 5, 6].includes(m.type);
+    const departType = [1, 2, 3].includes(m.type);
+    if (arriveType && k !== rawSteps.length - 1) continue; // waypoint artefacts
+    if (departType && k !== 0) continue;
+    busyM += busyWeight((m.street_names || []).join(" ")) * (m.length || 0) * 1000;
+    const idx = Math.min(coordIdx, coords.length - 1);
+    let instruction = (m.instruction || "Continue").replace(/\.$/, "");
+    if (arriveType) instruction = "You have arrived back at your start point";
+    steps.push({
+      loc: coords[idx],
+      along: cumDist[idx],
+      instruction,
+      type: arriveType ? "arrive" : "",
+      ...(arriveType ? { sym: "🏁" } : VALHALLA_GLYPH[m.type] || { rot: 0 }),
+    });
+  }
+  const distance = trip.summary.length * 1000;
+  return {
+    distance, coords, cumDist, steps,
+    busyFrac: distance ? busyM / distance : 0,
+    provider: "Valhalla walking · hard avoid",
+  };
+}
+
+// One route call, best engine first: Valhalla (hard exclusions) → OSRM walking
+// network → OSRM demo roads.
+async function routeBetween(points) {
+  try {
+    const res = await fetch(VALHALLA_URL, {
+      method: "POST",
+      headers: { "Content-Type": "application/json" },
+      body: JSON.stringify(valhallaBody(points)),
+      signal: AbortSignal.timeout(12000),
+    });
+    if (res.ok) {
+      const data = await res.json();
+      if (data.trip?.legs?.length) return parseValhallaRoute(data);
+    }
+  } catch {
+    // Valhalla down or refused — fall back to OSRM
+  }
+  return parseRoute(await fetchRoute(points));
+}
+
 // --- OpenRouteService (optional, key required) -----------------------------
 
 function avoidMultiPolygon() {
   const d = 0.0005; // ~50 m square around each avoid marker
-  return {
-    type: "MultiPolygon",
-    coordinates: avoidPoints.map(({ pos }) => [[
-      [pos.lng - d, pos.lat - d], [pos.lng + d, pos.lat - d],
-      [pos.lng + d, pos.lat + d], [pos.lng - d, pos.lat + d],
-      [pos.lng - d, pos.lat - d],
-    ]]),
-  };
+  const rings = avoidPoints.map(({ pos }) => [[
+    [pos.lng - d, pos.lat - d], [pos.lng + d, pos.lat - d],
+    [pos.lng + d, pos.lat + d], [pos.lng - d, pos.lat + d],
+    [pos.lng - d, pos.lat - d],
+  ]]);
+  // School grounds are hard-excluded on the ORS path too.
+  for (const { bb } of schoolZones.polys.slice(0, 20)) {
+    rings.push([[
+      [bb.minLng, bb.minLat], [bb.maxLng, bb.minLat],
+      [bb.maxLng, bb.maxLat], [bb.minLng, bb.maxLat],
+      [bb.minLng, bb.minLat],
+    ]]);
+  }
+  return { type: "MultiPolygon", coordinates: rings };
 }
 
 async function orsRoundTrip(origin, targetM, seed) {
@@ -406,7 +534,9 @@ async function orsRoundTrip(origin, targetM, seed) {
     instructions: true,
     options: { round_trip: { length: targetM, points: 4, seed } },
   };
-  if (avoidPoints.length) body.options.avoid_polygons = avoidMultiPolygon();
+  if (avoidPoints.length || schoolZones.polys.length) {
+    body.options.avoid_polygons = avoidMultiPolygon();
+  }
   const res = await fetch(ORS_BASE, {
     method: "POST",
     headers: { Authorization: orsKey, "Content-Type": "application/json" },
@@ -579,15 +709,13 @@ async function osrmLoop(origin, targetM, tolerance, bearing) {
       destinationPoint(centre, (backBearing + offset) % 360, radius)
     );
 
-    let osrmRoute;
+    let parsed;
     try {
-      osrmRoute = await fetchRoute([origin, ...waypoints, origin]);
+      parsed = await routeBetween([origin, ...waypoints, origin]);
     } catch (err) {
       if (attempt === 0) throw err; // no route at all from here
       break;
     }
-
-    const parsed = parseRoute(osrmRoute);
     const err = Math.abs(parsed.distance - targetM) / targetM;
     const hits = countAvoidHits(parsed.coords);
     const score = err + hits * 10; // any avoid hit outweighs distance accuracy
@@ -919,7 +1047,7 @@ async function requestRejoin(pos, along) {
   nav.lastRejoinFetch = now;
   try {
     const target = pointAtAlong(Math.min(route.distance - 1, along + 150));
-    const parsed = parseRoute(await fetchRoute([pos, target]));
+    const parsed = await routeBetween([pos, target]);
     // Swap the connector's "arrive" for a rejoin message.
     const last = parsed.steps.at(-1);
     if (last) { last.instruction = "Rejoin your loop"; last.type = ""; }
