@@ -1536,7 +1536,7 @@ function closeRuns() {
 // In-app feedback
 // ---------------------------------------------------------------------------
 
-const APP_VERSION = "1.5.4";
+const APP_VERSION = "1.5.5";
 // assembled at runtime to dodge naive address scrapers on the public repo
 const FEEDBACK_ADDR = ["lewisfoulger", "gmail.com"].join("@");
 
@@ -1637,6 +1637,10 @@ function init() {
   L.control.zoom({ position: "bottomright" }).addTo(map);
   L.tileLayer("https://tile.openstreetmap.org/{z}/{x}/{y}.png", {
     maxZoom: 19,
+    // OSM's tile policy requires knowing which site is asking — send the
+    // origin (and nothing more) despite the app's global no-referrer policy.
+    referrerPolicy: "strict-origin",
+    crossOrigin: "anonymous",
     attribution: '&copy; <a href="https://www.openstreetmap.org/copyright">OpenStreetMap</a> contributors',
   }).addTo(map);
 
