@@ -18,7 +18,7 @@ Round-trip run planner. Set your start point, tell it how far you want to run, a
 
 | | Default | With free ORS key |
 |---|---|---|
-| Engine | [FOSSGIS Valhalla](https://valhalla1.openstreetmap.de) pedestrian costing with **hard exclusion** of school grounds and avoid markers; falls back to [FOSSGIS OSRM](https://routing.openstreetmap.de) foot profile, then the OSRM demo server | [OpenRouteService](https://openrouteservice.org) |
+| Engine | [FOSSGIS Valhalla](https://valhalla1.openstreetmap.de) pedestrian costing with **hard exclusion** of off-limits grounds (schools, nurseries, colleges, prisons, military land) and avoid markers; falls back to [FOSSGIS OSRM](https://routing.openstreetmap.de) foot profile, then the OSRM demo server | [OpenRouteService](https://openrouteservice.org) |
 | Profile | **Foot** — streets plus public footpaths, bridleways, towpaths and park paths | **foot-walking** — proper paths and pavements |
 | Loop method | Waypoint circle, iteratively rescaled | Native `round_trip` generator |
 | Avoid roads | Candidate scoring + re-roll (best effort) | Hard `avoid_polygons` exclusion |

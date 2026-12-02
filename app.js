@@ -593,10 +593,10 @@ function parseOrsRoute(feat) {
 async function fetchSchoolZones(centre, radiusM) {
   const key = `${centre.lat.toFixed(3)},${centre.lng.toFixed(3)},${Math.round(radiusM)}`;
   if (schoolZones.key === key) return schoolZones.polys;
-  // School grounds rarely change: a stored result keeps avoidance working for
-  // the runner's usual area even when every Overpass server is busy.
+  // Off-limits grounds rarely change: a stored result keeps avoidance working
+  // for the runner's usual area even when every Overpass server is busy.
   try {
-    const stored = JSON.parse(localStorage.getItem("loopback-schools-" + key));
+    const stored = JSON.parse(localStorage.getItem("loopback-zones2-" + key));
     if (stored && Date.now() - stored.t < 30 * 86400000) {
       schoolZones = { key, polys: stored.polys };
       return stored.polys;
@@ -605,7 +605,12 @@ async function fetchSchoolZones(centre, radiusM) {
     // corrupt or missing — fetch fresh
   }
   const around = `(around:${Math.round(radiusM)},${centre.lat.toFixed(5)},${centre.lng.toFixed(5)})`;
-  const q = `[out:json][timeout:10];(way["amenity"~"^(school|kindergarten|college)$"]${around};relation["amenity"~"^(school|kindergarten|college)$"]${around};);out geom;`;
+  const offLimits = `["amenity"~"^(school|kindergarten|college|prison)$"]`;
+  const q =
+    `[out:json][timeout:10];(` +
+    `way${offLimits}${around};relation${offLimits}${around};` +
+    `way["landuse"="military"]${around};relation["landuse"="military"]${around};` +
+    `);out geom;`;
   const mirrors = [
     "https://overpass-api.de/api/interpreter",
     "https://overpass.kumi.systems/api/interpreter",
@@ -651,7 +656,7 @@ async function fetchSchoolZones(centre, radiusM) {
   }
   schoolZones = { key, polys };
   try {
-    localStorage.setItem("loopback-schools-" + key, JSON.stringify({ t: Date.now(), polys }));
+    localStorage.setItem("loopback-zones2-" + key, JSON.stringify({ t: Date.now(), polys }));
   } catch {
     // storage full — fine, it's only a cache
   }
@@ -940,7 +945,7 @@ async function onGenerate() {
     if (terrainSkipped) bits.push("⚠ elevation service busy — terrain preference skipped");
     if (route.busyFrac >= 0.1) bits.push(`⚠ ${Math.round(route.busyFrac * 100)}% on main roads`);
     else bits.push("quiet roads ✅");
-    if (school) bits.push("⚠ crosses school grounds — try another loop");
+    if (school) bits.push("⚠ crosses private land — try another loop");
     if (hits > 0) bits.push(`⚠ couldn't fully dodge ${hits} avoided road${hits > 1 ? "s" : ""}`);
     else if (avoidPoints.length) bits.push("avoided roads dodged ✅");
     bits.push(`<span class="provider">via ${route.provider}</span>`);
@@ -1481,7 +1486,7 @@ function closeRuns() {
 // In-app feedback
 // ---------------------------------------------------------------------------
 
-const APP_VERSION = "1.5.2";
+const APP_VERSION = "1.5.3";
 // assembled at runtime to dodge naive address scrapers on the public repo
 const FEEDBACK_ADDR = ["lewisfoulger", "gmail.com"].join("@");
 
