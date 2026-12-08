@@ -599,6 +599,12 @@ html, body {
     overflow: visible;
     top: auto;
     bottom: 10px;
+    /* The mobile .panel rule above wins the `left` property over the base
+     * .nav-panel centring rule, but translateX(-50%) still applied — pushing
+     * the run panel half off the left edge of phone screens. Full width
+     * needs no centring, so pin both explicitly. */
+    left: 10px;
+    transform: none;
     padding: 12px 14px;
   }
   .nav-arrow { flex-basis: 56px; height: 56px; }

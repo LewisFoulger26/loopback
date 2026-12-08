@@ -1536,7 +1536,7 @@ function closeRuns() {
 // In-app feedback
 // ---------------------------------------------------------------------------
 
-const APP_VERSION = "1.5.6";
+const APP_VERSION = "1.5.7";
 // assembled at runtime to dodge naive address scrapers on the public repo
 const FEEDBACK_ADDR = ["lewisfoulger", "gmail.com"].join("@");
 
