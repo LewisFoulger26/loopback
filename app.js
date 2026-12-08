@@ -1536,7 +1536,61 @@ function closeRuns() {
 // In-app feedback
 // ---------------------------------------------------------------------------
 
-const APP_VERSION = "1.5.7";
+const APP_VERSION = "1.5.8";
+
+// Newest first. Shown once per device after an update (not to new installs).
+const CHANGELOG = [
+  { version: "1.5.8", notes: ["You'll now see a card like this one after each update, so you know what's changed."] },
+  { version: "1.5.7", notes: ["Fixed: the run panel sat half off the screen on phones when a run started."] },
+  { version: "1.5.6", notes: [
+    "The app now offers a tap-to-reload prompt when an update is ready, instead of waiting for your next visit.",
+    "Fixed a caching issue that could leave a broken file stuck offline.",
+  ] },
+];
+
+const SEEN_VER_KEY = "loopback-seen-version";
+
+function maybeShowWhatsNew() {
+  let seen = null;
+  let existingUser = false;
+  try {
+    seen = localStorage.getItem(SEEN_VER_KEY);
+    for (let i = 0; i < localStorage.length; i++) {
+      if (localStorage.key(i).startsWith("loopback-")) { existingUser = true; break; }
+    }
+    localStorage.setItem(SEEN_VER_KEY, APP_VERSION);
+  } catch { return; }
+  if (seen === APP_VERSION) return;
+  if (!seen && !existingUser) return; // brand-new install — nothing to catch up on
+
+  // Everything newer than what they last saw, capped so it stays a card.
+  let entries = [];
+  for (const e of CHANGELOG) {
+    if (e.version === seen) break;
+    entries.push(e);
+  }
+  entries = entries.slice(0, 3);
+  if (!entries.length) return;
+
+  $("whatsnew-title").textContent =
+    entries.length === 1 ? `What's new in v${entries[0].version}` : "What's new";
+  const list = $("whatsnew-list");
+  list.innerHTML = "";
+  for (const e of entries) {
+    if (entries.length > 1) {
+      const ver = document.createElement("li");
+      ver.className = "wn-ver";
+      ver.textContent = `v${e.version}`;
+      list.appendChild(ver);
+    }
+    for (const note of e.notes) {
+      const li = document.createElement("li");
+      li.textContent = note;
+      list.appendChild(li);
+    }
+  }
+  $("whatsnew").hidden = false;
+}
 // assembled at runtime to dodge naive address scrapers on the public repo
 const FEEDBACK_ADDR = ["lewisfoulger", "gmail.com"].join("@");
 
@@ -1707,6 +1761,8 @@ function init() {
   $("btn-fb-github").addEventListener("click", () => {
     window.open(feedbackIssueUrl(), "_blank", "noopener");
   });
+  $("btn-whatsnew-ok").addEventListener("click", () => { $("whatsnew").hidden = true; });
+  maybeShowWhatsNew();
   $("btn-collapse").addEventListener("click", () => {
     const collapsed = $("plan-panel").classList.toggle("collapsed");
     $("btn-collapse").textContent = collapsed ? "▴" : "▾";
