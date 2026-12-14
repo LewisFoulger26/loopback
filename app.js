@@ -1536,10 +1536,11 @@ function closeRuns() {
 // In-app feedback
 // ---------------------------------------------------------------------------
 
-const APP_VERSION = "1.5.8";
+const APP_VERSION = "1.5.9";
 
 // Newest first. Shown once per device after an update (not to new installs).
 const CHANGELOG = [
+  { version: "1.5.9", notes: ["The app now checks for updates whenever you open it, and asks you to update before you carry on — so nobody is stuck on an old version without knowing."] },
   { version: "1.5.8", notes: ["You'll now see a card like this one after each update, so you know what's changed."] },
   { version: "1.5.7", notes: ["Fixed: the run panel sat half off the screen on phones when a run started."] },
   { version: "1.5.6", notes: [
@@ -1549,6 +1550,67 @@ const CHANGELOG = [
 ];
 
 const SEEN_VER_KEY = "loopback-seen-version";
+
+// ---------------------------------------------------------------------------
+// Update check — version.json is fetched straight from the network (the
+// service worker deliberately never caches it), so an installed app always
+// finds out when it is stale, even when every other file comes from cache.
+// ---------------------------------------------------------------------------
+
+let lastUpdateCheck = 0;
+let reloadingForUpdate = false; // makes controllerchange reload instead of toast
+
+function newerVersion(a, b) {
+  const pa = String(a).split(".").map(Number);
+  const pb = String(b).split(".").map(Number);
+  for (let i = 0; i < 3; i++) {
+    const d = (pa[i] || 0) - (pb[i] || 0);
+    if (d) return d > 0;
+  }
+  return false;
+}
+
+async function checkForUpdate() {
+  if (nav) return; // never interrupt a run — the next check catches it
+  if (!$("update-overlay").hidden) return;
+  if (Date.now() - lastUpdateCheck < 5 * 60 * 1000) return;
+  lastUpdateCheck = Date.now();
+  let live;
+  try {
+    const res = await fetch("./version.json?t=" + Date.now(), {
+      cache: "no-store",
+      signal: AbortSignal.timeout(6000),
+    });
+    if (!res.ok) return;
+    live = (await res.json()).version;
+  } catch {
+    return; // offline or flaky connection — the app must keep working
+  }
+  if (!live || !newerVersion(live, APP_VERSION)) return;
+  $("update-version").textContent = `v${live} is out — you're on v${APP_VERSION}.`;
+  $("update-overlay").hidden = false;
+  // Start pulling the new service worker down in the background already.
+  try { (await navigator.serviceWorker?.getRegistration())?.update(); } catch {}
+}
+
+async function applyUpdate() {
+  const btn = $("btn-update-now");
+  btn.disabled = true;
+  btn.textContent = "Updating…";
+  reloadingForUpdate = true;
+  let installing = false;
+  try {
+    const reg = await navigator.serviceWorker?.getRegistration();
+    if (reg) {
+      await reg.update(); // new worker activates → controllerchange reloads
+      installing = !!(reg.installing || reg.waiting);
+    }
+  } catch {}
+  // If nothing is installing, the new worker is either already in control or
+  // there is no service worker at all — a plain reload gets the new shell.
+  // Otherwise leave the install up to 12s before forcing the reload anyway.
+  setTimeout(() => location.reload(), installing ? 12000 : 800);
+}
 
 function maybeShowWhatsNew() {
   let seen = null;
@@ -1763,6 +1825,15 @@ function init() {
   });
   $("btn-whatsnew-ok").addEventListener("click", () => { $("whatsnew").hidden = true; });
   maybeShowWhatsNew();
+  $("btn-update-now").addEventListener("click", applyUpdate);
+  // Check on open, whenever the app comes back to the foreground (the
+  // reopened-from-the-app-switcher case that left phones on stale versions),
+  // and every 15 minutes while it stays open. Offline checks fail silently.
+  checkForUpdate();
+  document.addEventListener("visibilitychange", () => {
+    if (document.visibilityState === "visible") checkForUpdate();
+  });
+  setInterval(checkForUpdate, 15 * 60 * 1000);
   $("btn-collapse").addEventListener("click", () => {
     const collapsed = $("plan-panel").classList.toggle("collapsed");
     $("btn-collapse").textContent = collapsed ? "▴" : "▾";
@@ -1798,6 +1869,10 @@ function init() {
     // planned route in progress is never thrown away.
     let hadController = !!navigator.serviceWorker.controller;
     navigator.serviceWorker.addEventListener("controllerchange", () => {
+      if (reloadingForUpdate) {
+        location.reload(); // the Update now button is waiting on this
+        return;
+      }
       if (!hadController) {
         hadController = true; // first ever install, nothing stale on screen
         return;

@@ -204,7 +204,8 @@
       <div class="help-item"><span class="help-icon">🔆</span><div><strong>During a run</strong> the screen stays awake so GPS guidance isn't cut off, and each kilometre (or mile) is announced with your average pace. Momentary GPS glitches are filtered out, and if a turn is missed the guidance skips forward to the next one automatically.</div></div>
       <div class="help-item"><span class="help-icon">🚷</span><div><strong>Private land</strong> — grounds you shouldn't run through show on the map as red hatched no-entry areas, and routes are generated around them automatically. If no way around exists the summary warns you, and ↻ Try another usually finds one.</div></div>
       <div class="help-item"><span class="help-icon">▾</span><div><strong>Collapse</strong> — the arrow in the panel header folds it down to a bar so you can see the whole map; tap again to reopen.</div></div>
-      <div class="help-version">LoopBack v1.5.8 · <a href="#" id="link-feedback">report a problem</a></div>
+      <div class="help-item"><span class="help-icon">🔄</span><div><strong>Updates</strong> — the app checks for a new version every time you open it and asks you to update before carrying on, then shows a What's new card. It never interrupts a run, and if you're offline it skips the check so the app still works.</div></div>
+      <div class="help-version">LoopBack v1.5.9 · <a href="#" id="link-feedback">report a problem</a></div>
     </div>
     <div class="btn-grid">
       <button id="btn-help-back" class="btn btn-ghost btn-wide"><span class="btn-icon">←</span>Back</button>
@@ -234,6 +235,15 @@
       <button id="btn-fb-email" class="btn btn-primary btn-wide"><span class="btn-icon">📧</span>Email it</button>
       <button id="btn-fb-github" class="btn btn-ghost" hidden><span class="btn-icon">🐙</span>Via GitHub</button>
       <button id="btn-fb-back" class="btn btn-ghost btn-wide"><span class="btn-icon">←</span>Back</button>
+    </div>
+  </div>
+
+  <div class="update-overlay" id="update-overlay" hidden>
+    <div class="update-card">
+      <div class="whatsnew-title">Update required</div>
+      <p class="update-text" id="update-version"></p>
+      <p class="update-text">Grab the latest version to keep running — it only takes a moment.</p>
+      <button id="btn-update-now" class="btn btn-primary btn-wide">Update now</button>
     </div>
   </div>
 
