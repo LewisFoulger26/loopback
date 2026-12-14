@@ -1536,10 +1536,11 @@ function closeRuns() {
 // In-app feedback
 // ---------------------------------------------------------------------------
 
-const APP_VERSION = "1.5.9";
+const APP_VERSION = "1.5.10";
 
 // Newest first. Shown once per device after an update (not to new installs).
 const CHANGELOG = [
+  { version: "1.5.10", notes: ["Fixed updates sometimes re-installing the old version instead of the new one — the likely culprit when a fix 'didn't arrive' on your phone."] },
   { version: "1.5.9", notes: ["The app now checks for updates whenever you open it, and asks you to update before you carry on — so nobody is stuck on an old version without knowing."] },
   { version: "1.5.8", notes: ["You'll now see a card like this one after each update, so you know what's changed."] },
   { version: "1.5.7", notes: ["Fixed: the run panel sat half off the screen on phones when a run started."] },

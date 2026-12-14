@@ -5,7 +5,7 @@
 // Bump this AND version.json with every deploy that changes shell files —
 // installed clients refresh their cache when the new worker activates, and
 // version.json is what the running app compares itself against.
-const CACHE = "loopback-v1.5.9";
+const CACHE = "loopback-v1.5.10";
 const SHELL = [
   "./",
   "./index.html",
@@ -23,7 +23,15 @@ const SHELL = [
 
 self.addEventListener("install", (e) => {
   e.waitUntil(
-    caches.open(CACHE).then((c) => c.addAll(SHELL)).then(() => self.skipWaiting())
+    caches
+      .open(CACHE)
+      .then((c) =>
+        // cache: "no-cache" revalidates with the server — without it, addAll
+        // can fill the NEW cache with OLD files out of the browser's HTTP
+        // cache (GitHub Pages serves max-age=600), silently undoing updates.
+        Promise.all(SHELL.map((u) => c.add(new Request(u, { cache: "no-cache" }))))
+      )
+      .then(() => self.skipWaiting())
   );
 });
 
