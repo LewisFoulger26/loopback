@@ -5,7 +5,7 @@
 // Bump this AND version.json with every deploy that changes shell files —
 // installed clients refresh their cache when the new worker activates, and
 // version.json is what the running app compares itself against.
-const CACHE = "loopback-v1.5.10";
+const CACHE = "loopback-v1.5.11";
 const SHELL = [
   "./",
   "./index.html",

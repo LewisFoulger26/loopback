@@ -107,9 +107,10 @@ function pointToSegment(p, a, b) {
 }
 
 // Nearest point on a polyline: distance off it + distance along it.
-function locateOnCoords(p, coords, cumDist) {
+function locateOnCoords(p, coords, cumDist, win) {
   let best = { dist: Infinity, along: 0 };
   for (let i = 0; i < coords.length - 1; i++) {
+    if (win && (cumDist[i + 1] < win.min || cumDist[i] > win.max)) continue;
     const seg = pointToSegment(p, coords[i], coords[i + 1]);
     if (seg.dist < best.dist) {
       const segLen = cumDist[i + 1] - cumDist[i];
@@ -120,6 +121,26 @@ function locateOnCoords(p, coords, cumDist) {
 }
 
 const locateOnRoute = (p) => locateOnCoords(p, route.coords, route.cumDist);
+
+// Progress-aware localisation for a run in progress. A loop starts and ends
+// at the same spot, so a whole-route nearest match could snap a runner who
+// has just set off to the FINAL metres of the route — progress leapt to 100%
+// and the run announced completion instantly. Only the stretch near the
+// runner's known progress is searched; it widens ahead if they're genuinely
+// not on it (shortcut, GPS wobble), but never jumps to the far side.
+function locateProgress(p) {
+  const from = nav?.maxAlong || 0;
+  const base = { min: from - 300, max: from + 800 };
+  let hit = locateOnCoords(p, route.coords, route.cumDist, base);
+  if (hit.dist > 150) {
+    const wider = locateOnCoords(p, route.coords, route.cumDist, {
+      min: from - 300,
+      max: from + 2500,
+    });
+    if (wider.dist < hit.dist - 40) hit = wider;
+  }
+  return hit;
+}
 
 function pointAtAlong(along) {
   const { coords, cumDist } = route;
@@ -770,9 +791,25 @@ async function osrmLoop(origin, targetM, tolerance, bearing) {
   return best;
 }
 
+// How line-like a candidate is: a genuine loop's length is well over twice
+// its farthest point from the start (a circle scores ≈ 0.64), while a
+// degenerate out-and-back — what sparse road networks produce when every
+// waypoint snaps onto the same long road — scores ≈ 1.
+function lineRatio(coords, origin, distance) {
+  if (!distance || coords.length < 2) return 0;
+  let maxD = 0;
+  const stride = Math.max(1, Math.floor(coords.length / 200));
+  for (let i = 0; i < coords.length; i += stride) {
+    const d = haversine(coords[i], origin);
+    if (d > maxD) maxD = d;
+  }
+  return (2 * maxD) / distance;
+}
+
 // Gather candidate loops, then pick the winner on a combined score:
-// distance accuracy first, then avoid-marker hits, quiet roads, and the
-// terrain preference (flat/hilly) using real elevation data.
+// distance accuracy first, then avoid-marker hits, quiet roads, loop shape
+// (out-and-back lines are heavily penalised), and the terrain preference
+// (flat/hilly) using real elevation data.
 async function generateLoopRoute(origin, targetM, tolerance) {
   const terrain = $("terrain").value; // flat | any | hilly
   const candidates = [];
@@ -795,8 +832,10 @@ async function generateLoopRoute(origin, targetM, tolerance) {
         const parsed = parseOrsRoute(await orsRoundTrip(origin, targetM, firstSeed + i * 37));
         const err = Math.abs(parsed.distance - targetM) / targetM;
         const school = crossesSchoolGrounds(parsed.coords, zones);
-        candidates.push({ parsed, err, hits: 0, school });
-        if (err <= tolerance && !school && terrain === "any") break;
+        const lin = lineRatio(parsed.coords, origin, parsed.distance);
+        const endGap = haversine(parsed.coords.at(-1), origin);
+        candidates.push({ parsed, err, hits: 0, school, lin, endGap });
+        if (err <= tolerance && !school && lin < 0.85 && terrain === "any") break;
       } catch (err) {
         lastError = err;
       }
@@ -809,11 +848,14 @@ async function generateLoopRoute(origin, targetM, tolerance) {
       try {
         const result = await osrmLoop(origin, targetM, tolerance, bearing);
         result.school = crossesSchoolGrounds(result.parsed.coords, zones);
+        result.lin = lineRatio(result.parsed.coords, origin, result.parsed.distance);
+        result.endGap = haversine(result.parsed.coords.at(-1), origin);
         candidates.push(result);
-        // With no terrain preference, a clean quiet in-tolerance loop is
-        // good enough — stop searching.
+        // With no terrain preference, a clean quiet in-tolerance LOOP is
+        // good enough — stop searching. A line or an open-ended route is not.
         if (terrain === "any" && result.err <= tolerance && result.hits === 0 &&
-            !result.school && result.parsed.busyFrac < 0.1) break;
+            !result.school && result.parsed.busyFrac < 0.1 &&
+            result.lin < 0.85 && result.endGap < 200) break;
       } catch (err) {
         lastError = err;
       }
@@ -839,6 +881,11 @@ async function generateLoopRoute(origin, targetM, tolerance) {
       (c.err <= tolerance ? c.err * 0.5 : 1 + c.err * 2) +
       (c.hits || 0) * 10 +
       (c.school ? 5 : 0) +
+      // Out-and-back line rather than a loop: ~0 for anything loop-shaped,
+      // ~7.5 for a pure line, so any real loop among the candidates wins.
+      (c.lin > 0.85 ? (c.lin - 0.85) * 50 : 0) +
+      // Route that never makes it back to the start at all.
+      ((c.endGap || 0) > 250 ? 20 : 0) +
       (c.parsed.busyFrac || 0) * 0.3;
     if (c.ascent != null && terrain !== "any") {
       const perKm = Math.min(40, c.ascent / (c.parsed.distance / 1000));
@@ -858,7 +905,9 @@ async function generateLoopRoute(origin, targetM, tolerance) {
     try {
       const retry = await osrmLoop(origin, targetM, tolerance, Math.random() * 360);
       retry.school = crossesSchoolGrounds(retry.parsed.coords, zones);
-      if (!retry.school && retry.err <= tolerance && retry.hits === 0) {
+      retry.lin = lineRatio(retry.parsed.coords, origin, retry.parsed.distance);
+      retry.endGap = haversine(retry.parsed.coords.at(-1), origin);
+      if (!retry.school && retry.err <= tolerance && retry.hits === 0 && retry.lin < 0.88) {
         winner = retry;
       }
     } catch {
@@ -979,7 +1028,7 @@ async function onGenerate() {
   btn.disabled = true;
   btn.innerHTML = '<span class="btn-icon">…</span>Working';
   try {
-    const { parsed, err, hits, ascent, terrainSkipped, school } = await generateLoopRoute(start, targetM, tolerance);
+    const { parsed, err, hits, ascent, terrainSkipped, school, lin, endGap } = await generateLoopRoute(start, targetM, tolerance);
     route = parsed;
     route.ascent = ascent ?? null;
     drawRoute();
@@ -995,6 +1044,8 @@ async function onGenerate() {
     if (terrainSkipped) bits.push("⚠ elevation service busy — terrain preference skipped");
     if (route.busyFrac >= 0.1) bits.push(`⚠ ${Math.round(route.busyFrac * 100)}% on main roads`);
     else bits.push("quiet roads ✅");
+    if (lin > 0.88) bits.push("⚠ few road choices here — this route is mostly out-and-back");
+    if ((endGap || 0) > 250) bits.push(`⚠ ends ${fmtMetres(endGap)} from your start — the roads here couldn't close the loop`);
     if (school) bits.push("⚠ crosses private land — try another loop");
     if (hits > 0) bits.push(`⚠ couldn't fully dodge ${hits} avoided road${hits > 1 ? "s" : ""}`);
     else if (avoidPoints.length) bits.push("avoided roads dodged ✅");
@@ -1160,7 +1211,7 @@ function onPositionUpdate(pos, accuracy) {
   map.panTo(pos, { animate: true });
 
   // Progress along the loop
-  const onRoute = locateOnRoute(pos);
+  const onRoute = locateProgress(pos);
   const done = onRoute.along;
   nav.maxAlong = Math.max(nav.maxAlong || 0, done);
   announceKmSplit();
@@ -1202,6 +1253,13 @@ function onPositionUpdate(pos, accuracy) {
   ) {
     nav.idx++;
     nav.preAnnounced = false;
+  }
+
+  // Belt and braces for the same start-equals-finish trap: the closing
+  // "arrive" step cannot become current until most of the loop is covered.
+  const lastIdx = route.steps.length - 1;
+  if (nav.idx >= lastIdx && lastIdx > 0 && nav.maxAlong < route.distance * 0.6) {
+    nav.idx = lastIdx - 1;
   }
 
   if (advanceSteps(nav, pos) === "finished") finishRun();
@@ -1536,10 +1594,14 @@ function closeRuns() {
 // In-app feedback
 // ---------------------------------------------------------------------------
 
-const APP_VERSION = "1.5.10";
+const APP_VERSION = "1.5.11";
 
 // Newest first. Shown once per device after an update (not to new installs).
 const CHANGELOG = [
+  { version: "1.5.11", notes: [
+    "Fixed runs announcing \"loop complete\" the moment they started — because a loop begins and ends at the same spot, guidance could mistake your start position for the finish line. It now tracks your progress round the loop properly.",
+    "Fixed routes in areas with few roads coming out as a straight there-and-back line instead of a loop (reported on a 7 km route in Dubai). The generator now spots line-shaped routes, hunts other directions for a proper loop, and warns you when the roads genuinely can't close one.",
+  ] },
   { version: "1.5.10", notes: ["Fixed updates sometimes re-installing the old version instead of the new one — the likely culprit when a fix 'didn't arrive' on your phone."] },
   { version: "1.5.9", notes: ["The app now checks for updates whenever you open it, and asks you to update before you carry on — so nobody is stuck on an old version without knowing."] },
   { version: "1.5.8", notes: ["You'll now see a card like this one after each update, so you know what's changed."] },
